@@ -3,6 +3,24 @@ name: Build Ryzo Bot
 on:
   workflow_dispatch:
     inputs:
+      version:
+        description: App version (for example 1.2.3)
+        type: string
+        required: true
+        default: "1.0.33"
+      branch:
+        description: Source repository branch
+        type: string
+        required: true
+        default: main
+      ios:
+        description: Build iOS simulator and device apps
+        type: boolean
+        default: false
+      publish:
+        description: Publish a GitHub release after a successful build
+        type: boolean
+        default: true
       target:
         description: Platforms to build
         type: choice
@@ -13,7 +31,44 @@ permissions:
   contents: read
 
 jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Validate build options
+        env:
+          VERSION: ${{ inputs.version }}
+          BRANCH: ${{ inputs.branch }}
+          BUILD_IOS: ${{ inputs.ios }}
+          PUBLISH: ${{ inputs.publish }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import json, os, re, subprocess
+          from pathlib import Path
+          version = os.environ["VERSION"]
+          if not re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", version):
+              raise SystemExit("Version must be a number such as 1.2.3.")
+          branch = os.environ["BRANCH"]
+          if branch.startswith("-") or subprocess.run(["git", "check-ref-format", "refs/heads/" + branch]).returncode:
+              raise SystemExit("Invalid source branch.")
+          Path("build-metadata.json").write_text(json.dumps({
+              "version": version,
+              "ios": os.environ["BUILD_IOS"] == "true" or os.environ["TARGET"] == "ios",
+              "publish": os.environ["PUBLISH"] == "true",
+              "target": os.environ["TARGET"],
+          }))
+          PYTHON
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build-metadata
+          path: build-metadata.json
+          if-no-files-found: error
+          retention-days: 14
+
   desktop:
+    needs: prepare
     if: github.ref == 'refs/heads/main' && (inputs.target == 'all' || inputs.target == 'desktop')
     strategy:
       fail-fast: false
@@ -39,6 +94,8 @@ jobs:
       - uses: ./.github/actions/source
         with:
           source-repository: ${{ vars.SOURCE_REPOSITORY }}
+          source-branch: ${{ inputs.branch }}
+          version: ${{ inputs.version }}
           read-token: ${{ secrets.SOURCE_READ_TOKEN }}
       - name: Install Linux packaging tools
         if: runner.os == 'Linux'
@@ -70,10 +127,12 @@ jobs:
       - name: Build macOS server bundle
         if: matrix.platform == 'mac'
         working-directory: source
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           bash "$GITHUB_WORKSPACE/.github/scripts/private-run.sh" node scripts/build-server-bundle.mjs \
-            "$RUNNER_TEMP/server-bundle" "https://github.com/$GITHUB_REPOSITORY/releases/download/build-$GITHUB_RUN_NUMBER"
+            "$RUNNER_TEMP/server-bundle" "https://github.com/$GITHUB_REPOSITORY/releases/download/v$RELEASE_VERSION"
           mkdir -p apps/desktop/build
           cp "$RUNNER_TEMP/server-bundle/server-bundle.json" apps/desktop/build/server-bundle.json
       - name: Package desktop
@@ -104,6 +163,7 @@ jobs:
           retention-days: 14
 
   snap:
+    needs: prepare
     if: github.ref == 'refs/heads/main' && (inputs.target == 'all' || inputs.target == 'desktop')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -117,6 +177,8 @@ jobs:
       - uses: ./.github/actions/source
         with:
           source-repository: ${{ vars.SOURCE_REPOSITORY }}
+          source-branch: ${{ inputs.branch }}
+          version: ${{ inputs.version }}
           read-token: ${{ secrets.SOURCE_READ_TOKEN }}
       - uses: canonical/setup-lxd@8c6a87bfb56aa48f3fb9b830baa18562d8bfd4ee # v1
       - run: sudo snap install snapcraft --classic
@@ -141,11 +203,12 @@ jobs:
           retention-days: 14
 
   mobile:
+    needs: prepare
     if: github.ref == 'refs/heads/main' && (inputs.target == 'all' || inputs.target == 'android' || inputs.target == 'ios')
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.target == 'android' && '[{"os":"ubuntu-24.04","platform":"android"}]' || inputs.target == 'ios' && '[{"os":"macos-26-intel","platform":"ios-simulator","sdk":"iphonesimulator"},{"os":"macos-26-intel","platform":"ios-device","sdk":"iphoneos"}]' || '[{"os":"ubuntu-24.04","platform":"android"},{"os":"macos-26-intel","platform":"ios-simulator","sdk":"iphonesimulator"},{"os":"macos-26-intel","platform":"ios-device","sdk":"iphoneos"}]') }}
+        include: ${{ fromJSON(inputs.target == 'android' && '[{"os":"ubuntu-24.04","platform":"android"}]' || inputs.target == 'ios' && '[{"os":"macos-26-intel","platform":"ios-simulator","sdk":"iphonesimulator"},{"os":"macos-26-intel","platform":"ios-device","sdk":"iphoneos"}]' || inputs.ios && '[{"os":"ubuntu-24.04","platform":"android"},{"os":"macos-26-intel","platform":"ios-simulator","sdk":"iphonesimulator"},{"os":"macos-26-intel","platform":"ios-device","sdk":"iphoneos"}]' || '[{"os":"ubuntu-24.04","platform":"android"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     defaults:
@@ -158,6 +221,8 @@ jobs:
       - uses: ./.github/actions/source
         with:
           source-repository: ${{ vars.SOURCE_REPOSITORY }}
+          source-branch: ${{ inputs.branch }}
+          version: ${{ inputs.version }}
           read-token: ${{ secrets.SOURCE_READ_TOKEN }}
       - uses: actions/setup-java@v5
         if: matrix.platform == 'android'

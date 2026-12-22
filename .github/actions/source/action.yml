@@ -1,6 +1,12 @@
 name: Prepare source
 description: Check out the configured private source and install its build dependencies
 inputs:
+  source-branch:
+    description: Branch of the source repository
+    required: true
+  version:
+    description: Version for the app builds
+    required: true
   source-repository:
     description: Source repository
     required: true
@@ -25,6 +31,7 @@ runs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       with:
         repository: ${{ inputs.source-repository }}
+        ref: ${{ inputs.source-branch }}
         token: ${{ inputs.read-token }}
         path: source
         persist-credentials: false
@@ -39,3 +46,8 @@ runs:
       shell: bash
       working-directory: source
       run: bash "$GITHUB_WORKSPACE/.github/scripts/private-run.sh" pnpm install --frozen-lockfile
+    - name: Set app versions
+      shell: bash
+      env:
+        BUILD_VERSION: ${{ inputs.version }}
+      run: node "$GITHUB_WORKSPACE/.github/scripts/configure-version.cjs"

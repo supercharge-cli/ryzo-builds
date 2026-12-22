@@ -18,7 +18,7 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
     steps:
-      - name: Check for all platform artifacts
+      - name: Find build artifacts
         id: artifacts
         env:
           GH_TOKEN: ${{ github.token }}
@@ -26,28 +26,72 @@ jobs:
         run: |
           set -euo pipefail
           names="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN/artifacts" --jq '[.artifacts[] | select(.expired == false) | .name]')"
-          if jq -e '
-            (["desktop-mac","desktop-windows","desktop-linux-x64","desktop-linux-arm64","linux-snap","mobile-android"] - . | length == 0)
-            and (index("mobile-ios") != null or (index("mobile-ios-simulator") != null and index("mobile-ios-device") != null))
-          ' <<<"$names" >/dev/null; then
-            echo "complete=true" >> "$GITHUB_OUTPUT"
+          if jq -e 'index("build-metadata") != null' <<<"$names" >/dev/null; then
+            echo "metadata=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Targeted build has no complete release set. Skipping publication."
-            echo "complete=false" >> "$GITHUB_OUTPUT"
+            echo "metadata=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: steps.artifacts.outputs.metadata == 'true'
+        with:
+          name: build-metadata
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: metadata
+      - name: Decide whether to publish
+        id: decision
+        env:
+          NAMES: ${{ steps.artifacts.outputs.names }}
+          HAS_METADATA: ${{ steps.artifacts.outputs.metadata }}
+          BUILD_NUMBER: ${{ github.event.workflow_run.run_number }}
+        run: |
+          set -euo pipefail
+          publish=true
+          ios=true
+          target=all
+          tag="build-$BUILD_NUMBER"
+          if [[ "$HAS_METADATA" == true ]]; then
+            version="$(jq -r .version metadata/build-metadata.json)"
+            [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
+            tag="v$version"
+            publish="$(jq -r .publish metadata/build-metadata.json)"
+            ios="$(jq -r .ios metadata/build-metadata.json)"
+            target="$(jq -r .target metadata/build-metadata.json)"
+          fi
+          complete=true
+          if [[ "$target" == all || "$target" == desktop ]]; then
+            complete="$(jq -r '(["desktop-mac","desktop-windows","desktop-linux-x64","desktop-linux-arm64","linux-snap"] - . | length == 0)' <<<"$NAMES")"
+          fi
+          if [[ "$target" == all || "$target" == android ]]; then
+            android_complete="$(jq -r 'index("mobile-android") != null' <<<"$NAMES")"
+            [[ "$android_complete" == true ]] || complete=false
+          fi
+          if [[ "$ios" == true || "$target" == ios ]]; then
+            ios_complete="$(jq -r 'index("mobile-ios") != null or (index("mobile-ios-simulator") != null and index("mobile-ios-device") != null)' <<<"$NAMES")"
+            [[ "$ios_complete" == true ]] || complete=false
+          fi
+          if [[ "$publish" == true && "$complete" == true ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Publication disabled or build set incomplete."
           fi
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        if: steps.artifacts.outputs.complete == 'true'
+        if: steps.decision.outputs.publish == 'true'
         with:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
           path: artifacts
       - name: Prepare release files
-        if: steps.artifacts.outputs.complete == 'true'
+        if: steps.decision.outputs.publish == 'true'
         run: |
           set -euo pipefail
           mkdir release
           for dir in artifacts/*; do
             platform="$(basename "$dir")"
+            [[ "$platform" != build-metadata ]] || continue
             while IFS= read -r -d '' file; do
               name="$(basename "$file")"
               case "$platform" in
@@ -63,13 +107,18 @@ jobs:
           done
           test -n "$(ls -A release)"
       - name: Publish GitHub release
-        if: steps.artifacts.outputs.complete == 'true'
+        if: steps.decision.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILD_NUMBER: ${{ github.event.workflow_run.run_number }}
+          RELEASE_TAG: ${{ steps.decision.outputs.tag }}
           BUILD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          gh release create "build-$BUILD_NUMBER" release/* \
+          set -euo pipefail
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::error::Release tag already exists. Choose a new version."
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" release/* \
             --repo "$GITHUB_REPOSITORY" --target "$BUILD_SHA" \
-            --title "Ryzo Bot build $BUILD_NUMBER" \
-            --notes "Windows, macOS, Linux, Android and iOS builds. Android is signed. macOS, Windows and iOS builds are unsigned."
+            --title "Ryzo Bot $RELEASE_TAG" \
+            --notes "Ryzo Bot desktop and mobile builds. Android is signed. macOS, Windows and any included iOS builds are unsigned."
