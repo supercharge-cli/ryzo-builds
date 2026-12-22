@@ -22,8 +22,10 @@ repository Actions secret named `SOURCE_READ_TOKEN` with read-only Contents
 access to that source repository. Limit the token to that repository.
 Organization approval may be required.
 
-Android signing requires `ANDROID_KEYSTORE_BASE64` and
-`ANDROID_KEYSTORE_PASSWORD` repository secrets. The key alias is `ryzo`.
+Android signing uses the `ANDROID_KEYSTORE_BASE64` repository variable and
+the `ANDROID_KEYSTORE_PASSWORD` repository secret. The key alias is `ryzo`.
+The variable is visible to repository collaborators and workflows. Keep the
+keystore password secret and maintain a secure offline backup.
 
 Only manual runs on main are supported. The source checkout does not persist
 credentials. Private build output is kept out of public logs, and source maps
