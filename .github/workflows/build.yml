@@ -149,7 +149,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.target == 'android' && '[{"os":"ubuntu-24.04","platform":"android"}]' || inputs.target == 'ios' && '[{"os":"macos-26","platform":"ios"}]' || '[{"os":"ubuntu-24.04","platform":"android"},{"os":"macos-26","platform":"ios"}]') }}
+        include: ${{ fromJSON(inputs.target == 'android' && '[{"os":"ubuntu-24.04","platform":"android"}]' || inputs.target == 'ios' && '[{"os":"macos-26-intel","platform":"ios"}]' || '[{"os":"ubuntu-24.04","platform":"android"},{"os":"macos-26-intel","platform":"ios"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     defaults:
