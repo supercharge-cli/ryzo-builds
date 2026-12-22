@@ -1,5 +1,6 @@
 import base64
 import os
+import re
 from pathlib import Path
 
 root = Path("source/apps/mobile/android/app")
@@ -12,9 +13,12 @@ key_path.chmod(0o600)
 gradle = root / "build.gradle"
 text = gradle.read_text()
 marker = "    signingConfigs {"
-release = "        release {\n            signingConfig signingConfigs.debug"
-if text.count(marker) != 1 or text.count(release) != 1:
+release = r"(\n        release \{(?:(?!\n        \}).)*?)signingConfig\s+signingConfigs\.debug"
+if text.count(marker) != 1:
     raise SystemExit("Android signing configuration has changed")
+text, count = re.subn(release, r"\1signingConfig signingConfigs.release", text, flags=re.S)
+if count != 1:
+    raise SystemExit("Android release signing configuration has changed")
 text = text.replace(marker, """    signingConfigs {
         release {
             storeFile file("ryzo-release.jks")
@@ -22,5 +26,4 @@ text = text.replace(marker, """    signingConfigs {
             keyAlias "ryzo"
             keyPassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
         }""")
-text = text.replace(release, "        release {\n            signingConfig signingConfigs.release")
 gradle.write_text(text)
