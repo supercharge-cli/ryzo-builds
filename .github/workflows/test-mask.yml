@@ -1,18 +1,14 @@
-name: Test variable access
+name: Test variable isolation
 on: workflow_dispatch
 permissions:
-  actions: read
   contents: read
 jobs:
   test:
     runs-on: ubuntu-24.04
+    env:
+      TEST_VALUE: ${{ vars.LOG_MASK_TEST }}
     steps:
-      - name: Check repository variable API access
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh api "repos/$GITHUB_REPOSITORY/actions/variables/LOG_MASK_TEST" --silent >/dev/null 2>&1; then
-            echo "Variable API accessible"
-          else
-            echo "Variable API inaccessible"
-          fi
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/test-mask
+      - name: Check masked environment
+        run: test -n "$TEST_VALUE"
