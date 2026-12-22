@@ -119,11 +119,14 @@ jobs:
             const c = JSON.parse(fs.readFileSync(p, "utf8"));
             c.homepage = "https://example.com";
             c.author = {name: "Supercharge AI", email: "support@example.com"};
-            c.build.publish = [];
+
             c.build.mac.notarize = false;
             c.build.files.push("!**/*.map");
             fs.writeFileSync(p, JSON.stringify(c, null, 2));
           '
+      - name: Configure repository update feed
+        working-directory: source
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/private-run.sh" node apps/desktop/scripts/release-feed.mjs apps/desktop/package.json
       - name: Build macOS server bundle
         if: matrix.platform == 'mac'
         working-directory: source
@@ -150,11 +153,25 @@ jobs:
             linux-arm64) run_private pnpm --filter @rakazo/desktop exec electron-builder --linux AppImage deb rpm pacman tar.gz tar.xz --arm64 --publish never ;;
           esac
           mkdir -p "$GITHUB_WORKSPACE/artifacts"
-          find apps/desktop/out -maxdepth 1 -type f \( -name '*.dmg' -o -name '*.zip' -o -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.pacman' -o -name '*.tar.gz' -o -name '*.tar.xz' \) -exec cp {} "$GITHUB_WORKSPACE/artifacts/" \;
+          find apps/desktop/out -maxdepth 1 -type f \( -name '*.dmg' -o -name '*.zip' -o -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.pacman' -o -name '*.tar.gz' -o -name '*.tar.xz' -o -name '*.yml' -o -name '*.blockmap' \) -exec cp {} "$GITHUB_WORKSPACE/artifacts/" \;
           if [[ "$PLATFORM" == mac ]]; then
             cp "$RUNNER_TEMP/server-bundle/"*.tar.xz "$RUNNER_TEMP/server-bundle/server-bundle.json" "$GITHUB_WORKSPACE/artifacts/"
           fi
           test -n "$(ls -A "$GITHUB_WORKSPACE/artifacts")"
+      - name: Sign Linux update images
+        if: startsWith(matrix.platform, 'linux-')
+        working-directory: source
+        env:
+          SIGNING_KEY: ${{ secrets.DESKTOP_LINUX_UPDATE_SIGNING_KEY }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          test -n "$SIGNING_KEY"
+          umask 077
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          bash "$GITHUB_WORKSPACE/.github/scripts/private-run.sh" pnpm exec tsx apps/desktop/scripts/sign-linux-update.ts "$key" "$RELEASE_VERSION" "$GITHUB_WORKSPACE"/artifacts/*.AppImage
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: desktop-${{ matrix.platform }}

@@ -95,7 +95,12 @@ jobs:
             while IFS= read -r -d '' file; do
               name="$(basename "$file")"
               case "$platform" in
-                desktop-linux-*) name="${platform#desktop-}-${name//rakazo/Ryzo-Bot}" ;;
+                desktop-linux-*)
+                  # Updater metadata references the original installer filenames.
+                  if [[ "$name" == latest-linux.yml ]]; then
+                    [[ "$platform" == desktop-linux-x64 ]] || continue
+                  fi
+                  ;;
                 mobile-android) name="Ryzo-Bot-android.apk" ;;
               esac
               if [[ -e "release/$name" ]]; then
