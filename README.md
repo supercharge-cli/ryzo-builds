@@ -19,8 +19,8 @@ that prerelease when the app needs it.
 Set repository variable `SOURCE_REPOSITORY` to the private source repository
 in owner/name form and `APP_API_URL` to the HTTPS API endpoint. Add a
 repository Actions secret named `SOURCE_READ_TOKEN` with read-only Contents
-access to that source repository. Limit the token to that repository and use
-an expiration date. Organization approval may be required.
+access to that source repository. Limit the token to that repository.
+Organization approval may be required.
 
 Only manual runs on main are supported. The source checkout does not persist
 credentials. Private build output is kept out of public logs, and source maps
