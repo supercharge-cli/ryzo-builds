@@ -160,11 +160,17 @@ jobs:
         with:
           source-repository: ${{ vars.SOURCE_REPOSITORY }}
           read-token: ${{ secrets.SOURCE_READ_TOKEN }}
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         if: matrix.platform == 'android'
         with:
           distribution: temurin
           java-version: "17"
+      - name: Generate Android project
+        if: matrix.platform == 'android'
+        working-directory: source/apps/mobile
+        env:
+          EXPO_PUBLIC_API_URL: ${{ vars.APP_API_URL }}
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/private-run.sh" pnpm exec expo prebuild --platform android --no-install
       - name: Build Android test APK
         if: matrix.platform == 'android'
         working-directory: source/apps/mobile/android
