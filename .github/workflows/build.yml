@@ -59,6 +59,8 @@ jobs:
             const fs = require("fs");
             const p = "apps/desktop/package.json";
             const c = JSON.parse(fs.readFileSync(p, "utf8"));
+            c.homepage = "https://example.com";
+            c.author = {name: "Supercharge AI", email: "support@example.com"};
             c.build.publish = [];
             c.build.mac.notarize = false;
             c.build.files.push("!**/*.map");
