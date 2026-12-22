@@ -1,0 +1,38 @@
+name: Prepare source
+description: Check out the configured private source and install its build dependencies
+inputs:
+  read-token:
+    description: Read-only token for the source repository
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Check configuration
+      shell: bash
+      env:
+        SOURCE_REPOSITORY: ${{ vars.SOURCE_REPOSITORY }}
+        SOURCE_READ_TOKEN: ${{ inputs.read-token }}
+      run: |
+        set -euo pipefail
+        test -n "$SOURCE_REPOSITORY" && test -n "$SOURCE_READ_TOKEN" || {
+          echo "::error::Set SOURCE_REPOSITORY and SOURCE_READ_TOKEN first."
+          exit 1
+        }
+        echo "::add-mask::$SOURCE_REPOSITORY"
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      with:
+        repository: ${{ vars.SOURCE_REPOSITORY }}
+        token: ${{ inputs.read-token }}
+        path: source
+        persist-credentials: false
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      with:
+        version: 12.18.0
+        run_install: false
+    - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      with:
+        node-version: 24.24.0
+    - name: Install dependencies
+      shell: bash
+      working-directory: source
+      run: bash "$GITHUB_WORKSPACE/.github/scripts/private-run.sh" pnpm install --frozen-lockfile

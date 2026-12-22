@@ -1,0 +1,230 @@
+name: Build Ryzo Bot
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish artifacts as a public prerelease
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            platform: mac
+          - os: windows-2022
+            platform: windows
+          - os: ubuntu-24.04
+            platform: linux-x64
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/source
+        with:
+          read-token: ${{ secrets.SOURCE_READ_TOKEN }}
+      - name: Install Linux packaging tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y rpm fakeroot
+      - name: Generate database client and build desktop
+        working-directory: source
+        env:
+          DATABASE_URL: postgres://example:example@127.0.0.1:5432/example
+          RAKAZO_ALLOW_DEV_SECRETS: "1"
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          set -euo pipefail
+          run_private() { bash "$GITHUB_WORKSPACE/.github/scripts/private-run.sh" "$@"; }
+          run_private pnpm db:generate
+          run_private pnpm --filter @rakazo/web build
+          run_private pnpm --filter @rakazo/desktop build
+          find apps/web/dist apps/desktop/dist -type f -name '*.map' -delete
+          node -e '
+            const fs = require("fs");
+            const p = "apps/desktop/package.json";
+            const c = JSON.parse(fs.readFileSync(p, "utf8"));
+            c.build.publish = [];
+            c.build.mac.notarize = false;
+            c.build.files.push("!**/*.map");
+            fs.writeFileSync(p, JSON.stringify(c, null, 2));
+          '
+      - name: Build macOS server bundle
+        if: matrix.platform == 'mac'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/.github/scripts/private-run.sh" node scripts/build-server-bundle.mjs \
+            "$RUNNER_TEMP/server-bundle" "https://github.com/$GITHUB_REPOSITORY/releases/download/build-$GITHUB_RUN_NUMBER"
+          mkdir -p apps/desktop/build
+          cp "$RUNNER_TEMP/server-bundle/server-bundle.json" apps/desktop/build/server-bundle.json
+      - name: Package desktop
+        working-directory: source
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          set -euo pipefail
+          run_private() { bash "$GITHUB_WORKSPACE/.github/scripts/private-run.sh" "$@"; }
+          case "$PLATFORM" in
+            mac) run_private pnpm --filter @rakazo/desktop exec electron-builder --mac dmg zip --universal --publish never ;;
+            windows) run_private pnpm --filter @rakazo/desktop exec electron-builder --win nsis --x64 --publish never ;;
+            linux-x64) run_private pnpm --filter @rakazo/desktop exec electron-builder --linux AppImage deb rpm pacman tar.gz tar.xz --x64 --publish never ;;
+            linux-arm64) run_private pnpm --filter @rakazo/desktop exec electron-builder --linux AppImage deb rpm pacman tar.gz tar.xz --arm64 --publish never ;;
+          esac
+          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          find apps/desktop/out -maxdepth 1 -type f \( -name '*.dmg' -o -name '*.zip' -o -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.pacman' -o -name '*.tar.gz' -o -name '*.tar.xz' \) -exec cp {} "$GITHUB_WORKSPACE/artifacts/" \;
+          if [[ "$PLATFORM" == mac ]]; then
+            cp "$RUNNER_TEMP/server-bundle/"*.tar.xz "$RUNNER_TEMP/server-bundle/server-bundle.json" "$GITHUB_WORKSPACE/artifacts/"
+          fi
+          test -n "$(ls -A "$GITHUB_WORKSPACE/artifacts")"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
+
+  snap:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/source
+        with:
+          read-token: ${{ secrets.SOURCE_READ_TOKEN }}
+      - uses: canonical/setup-lxd@8c6a87bfb56aa48f3fb9b830baa18562d8bfd4ee # v1
+      - run: sudo snap install snapcraft --classic
+      - name: Build snap
+        working-directory: source
+        env:
+          DATABASE_URL: postgres://example:example@127.0.0.1:5432/example
+          RAKAZO_ALLOW_DEV_SECRETS: "1"
+        run: |
+          set -euo pipefail
+          run_private() { bash "$GITHUB_WORKSPACE/.github/scripts/private-run.sh" "$@"; }
+          run_private pnpm db:generate
+          run_private pnpm --filter @rakazo/web build
+          run_private pnpm --filter @rakazo/desktop build
+          find apps/web/dist apps/desktop/dist -type f -name '*.map' -delete
+          run_private pnpm --filter @rakazo/desktop exec electron-builder --linux snap --x64 --publish never
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-snap
+          path: source/apps/desktop/out/*.snap
+          if-no-files-found: error
+          retention-days: 14
+
+  mobile:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: android
+          - os: macos-14
+            platform: ios
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/source
+        with:
+          read-token: ${{ secrets.SOURCE_READ_TOKEN }}
+      - uses: actions/setup-java@v4
+        if: matrix.platform == 'android'
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build Android test APK
+        if: matrix.platform == 'android'
+        working-directory: source/apps/mobile/android
+        env:
+          EXPO_PUBLIC_API_URL: ${{ vars.APP_API_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$EXPO_PUBLIC_API_URL"
+          if [[ ! -f app/debug.keystore ]]; then
+            keytool -genkeypair -keystore app/debug.keystore -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          bash "$GITHUB_WORKSPACE/.github/scripts/private-run.sh" bash ./gradlew assembleRelease --no-daemon
+          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          cp app/build/outputs/apk/release/*.apk "$GITHUB_WORKSPACE/artifacts/"
+      - name: Build iOS simulator and unsigned device app
+        if: matrix.platform == 'ios'
+        working-directory: source/apps/mobile
+        env:
+          EXPO_PUBLIC_API_URL: ${{ vars.APP_API_URL }}
+          RAKAZO_IOS_BUNDLE_ID: com.superchargeai.ryzobot
+        run: |
+          set -euo pipefail
+          test -n "$EXPO_PUBLIC_API_URL"
+          run_private() { bash "$GITHUB_WORKSPACE/.github/scripts/private-run.sh" "$@"; }
+          run_private pnpm exec expo prebuild --platform ios --no-install
+          run_private pod install --project-directory=ios
+          workspace="$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)"
+          test -n "$workspace"
+          scheme="$(basename "$workspace" .xcworkspace)"
+          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          for sdk in iphonesimulator iphoneos; do
+            run_private xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
+              -sdk "$sdk" -derivedDataPath "$RUNNER_TEMP/$sdk" CODE_SIGNING_ALLOWED=NO build
+            app="$(find "$RUNNER_TEMP/$sdk/Build/Products/Release-$sdk" -maxdepth 1 -name '*.app' -print -quit)"
+            test -n "$app"
+            if [[ "$sdk" == iphoneos ]]; then
+              mkdir -p "$RUNNER_TEMP/Payload"
+              cp -R "$app" "$RUNNER_TEMP/Payload/"
+              (cd "$RUNNER_TEMP" && zip -qr "$GITHUB_WORKSPACE/artifacts/ios-unsigned.ipa" Payload)
+            else
+              ditto -c -k --sequesterRsrc --keepParent "$app" "$GITHUB_WORKSPACE/artifacts/ios-simulator.zip"
+            fi
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mobile-${{ matrix.platform }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    needs: [desktop, snap, mobile]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "build-$GITHUB_RUN_NUMBER" artifacts/* --repo "$GITHUB_REPOSITORY" --title "Ryzo Bot build $GITHUB_RUN_NUMBER" --notes "Unsigned desktop builds, a test Android APK, and unsigned iOS builds." --prerelease --latest=false
