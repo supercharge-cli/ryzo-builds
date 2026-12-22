@@ -149,12 +149,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            platform: android
-          - os: macos-26
-            platform: ios
-        exclude: ${{ fromJSON(inputs.target == 'android' && '[{"platform":"ios"}]' || inputs.target == 'ios' && '[{"platform":"android"}]' || '[]') }}
+        include: ${{ fromJSON(inputs.target == 'android' && '[{"os":"ubuntu-24.04","platform":"android"}]' || inputs.target == 'ios' && '[{"os":"macos-26","platform":"ios"}]' || '[{"os":"ubuntu-24.04","platform":"android"},{"os":"macos-26","platform":"ios"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     defaults:
