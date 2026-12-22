@@ -55,7 +55,7 @@ jobs:
               raise SystemExit("Invalid source branch.")
           Path("build-metadata.json").write_text(json.dumps({
               "version": version,
-              "ios": os.environ["BUILD_IOS"] == "true" or os.environ["TARGET"] == "ios",
+              "ios": os.environ["TARGET"] == "ios" or (os.environ["TARGET"] == "all" and os.environ["BUILD_IOS"] == "true"),
               "publish": os.environ["PUBLISH"] == "true",
               "target": os.environ["TARGET"],
           }))
