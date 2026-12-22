@@ -10,9 +10,9 @@ produces a simulator ZIP and an unsigned device IPA. Production distribution
 requires platform signing and notarization credentials. Keep a secure offline backup of the Android keystore and password. Updates must
 use the same signing key.
 
-Artifacts are retained for 14 days. Select **publish** to create a public
-prerelease with the artifacts. The macOS server bundle is downloaded from
-that prerelease when the app needs it.
+Artifacts are retained for 14 days. A successful all-platform build automatically
+publishes a GitHub release. Targeted builds keep their artifacts without
+publishing. The macOS server bundle is downloaded from the release when needed.
 
 ## Configuration
 
