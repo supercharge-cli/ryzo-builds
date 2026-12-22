@@ -178,6 +178,7 @@ jobs:
         if: matrix.platform == 'android'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ vars.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_WRAP_KEY: ${{ secrets.ANDROID_KEYSTORE_WRAP_KEY }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: python3 .github/scripts/sign-android.py
       - name: Build signed Android APK

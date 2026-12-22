@@ -1,5 +1,0 @@
-name: Test variable masking
-description: Check how the runner displays action environment
-runs:
-  using: node24
-  main: index.cjs

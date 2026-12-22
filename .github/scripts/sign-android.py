@@ -1,10 +1,17 @@
-import base64
+import subprocess
 import os
 import re
 from pathlib import Path
 
 root = Path("source/apps/mobile/android/app")
-key = base64.b64decode(os.environ["ANDROID_KEYSTORE_BASE64"], validate=True)
+wrapped = os.environ["ANDROID_KEYSTORE_BASE64"].encode()
+if not os.environ.get("ANDROID_KEYSTORE_WRAP_KEY"):
+    raise SystemExit("Android keystore wrapping key is missing")
+key = subprocess.run(
+    ["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "600000",
+     "-a", "-A", "-pass", "env:ANDROID_KEYSTORE_WRAP_KEY"],
+    input=wrapped, capture_output=True, check=True,
+).stdout
 if not key or not os.environ.get("ANDROID_KEYSTORE_PASSWORD"):
     raise SystemExit("Android signing credentials are missing")
 key_path = root / "ryzo-release.jks"
