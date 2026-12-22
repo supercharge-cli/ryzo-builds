@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          - os: macos-26
             platform: mac
           - os: windows-2022
             platform: windows
@@ -41,7 +41,7 @@ jobs:
           read-token: ${{ secrets.SOURCE_READ_TOKEN }}
       - name: Install Linux packaging tools
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y rpm fakeroot
+        run: sudo apt-get update -qq && sudo apt-get install -y rpm fakeroot libarchive-tools xz-utils
       - name: Generate database client and build desktop
         working-directory: source
         env:
@@ -84,7 +84,7 @@ jobs:
           set -euo pipefail
           run_private() { bash "$GITHUB_WORKSPACE/.github/scripts/private-run.sh" "$@"; }
           case "$PLATFORM" in
-            mac) run_private pnpm --filter @rakazo/desktop exec electron-builder --mac dmg zip --universal --publish never ;;
+            mac) run_private pnpm --filter @rakazo/desktop exec electron-builder --mac dmg zip --universal --publish never -c.mac.identity=null -c.forceCodeSigning=false ;;
             windows) run_private pnpm --filter @rakazo/desktop exec electron-builder --win nsis --x64 --publish never ;;
             linux-x64) run_private pnpm --filter @rakazo/desktop exec electron-builder --linux AppImage deb rpm pacman tar.gz tar.xz --x64 --publish never ;;
             linux-arm64) run_private pnpm --filter @rakazo/desktop exec electron-builder --linux AppImage deb rpm pacman tar.gz tar.xz --arm64 --publish never ;;
@@ -147,7 +147,7 @@ jobs:
         include:
           - os: ubuntu-24.04
             platform: android
-          - os: macos-15
+          - os: macos-26
             platform: ios
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
@@ -173,18 +173,21 @@ jobs:
         env:
           EXPO_PUBLIC_API_URL: ${{ vars.APP_API_URL }}
         run: bash "$GITHUB_WORKSPACE/.github/scripts/private-run.sh" pnpm exec expo prebuild --platform android --no-install
-      - name: Build Android test APK
+      - name: Configure Android release signing
+        if: matrix.platform == 'android'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: python3 .github/scripts/sign-android.py
+      - name: Build signed Android APK
         if: matrix.platform == 'android'
         working-directory: source/apps/mobile/android
         env:
           EXPO_PUBLIC_API_URL: ${{ vars.APP_API_URL }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
           test -n "$EXPO_PUBLIC_API_URL"
-          if [[ ! -f app/debug.keystore ]]; then
-            keytool -genkeypair -keystore app/debug.keystore -storepass android -keypass android \
-              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          fi
           bash "$GITHUB_WORKSPACE/.github/scripts/private-run.sh" bash ./gradlew assembleRelease --no-daemon
           mkdir -p "$GITHUB_WORKSPACE/artifacts"
           cp app/build/outputs/apk/release/*.apk "$GITHUB_WORKSPACE/artifacts/"
@@ -238,4 +241,4 @@ jobs:
       - name: Publish prerelease
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "build-$GITHUB_RUN_NUMBER" artifacts/* --repo "$GITHUB_REPOSITORY" --title "Ryzo Bot build $GITHUB_RUN_NUMBER" --notes "Unsigned desktop builds, a test Android APK, and unsigned iOS builds." --prerelease --latest=false
+        run: gh release create "build-$GITHUB_RUN_NUMBER" artifacts/* --repo "$GITHUB_REPOSITORY" --title "Ryzo Bot build $GITHUB_RUN_NUMBER" --notes "Unsigned desktop builds, a signed Android APK, and unsigned iOS builds." --prerelease --latest=false
