@@ -5,8 +5,12 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    container:
+      image: node:24-bookworm
+      env:
+        TEST_VALUE: ${{ vars.LOG_MASK_TEST }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: ./.github/actions/test-mask
-        env:
-          TEST_VALUE: ${{ vars.LOG_MASK_TEST }}
+      - name: Mask container variable
+        run: echo "::add-mask::$TEST_VALUE"
+      - name: Check container variable
+        run: test -n "$TEST_VALUE"
