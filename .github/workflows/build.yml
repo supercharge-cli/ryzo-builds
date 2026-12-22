@@ -3,6 +3,11 @@ name: Build Ryzo Bot
 on:
   workflow_dispatch:
     inputs:
+      target:
+        description: Platforms to build
+        type: choice
+        options: [all, android, ios, desktop]
+        default: all
       publish:
         description: Publish artifacts as a public prerelease
         type: boolean
@@ -13,7 +18,7 @@ permissions:
 
 jobs:
   desktop:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (inputs.target == 'all' || inputs.target == 'desktop')
     strategy:
       fail-fast: false
       matrix:
@@ -103,7 +108,7 @@ jobs:
           retention-days: 14
 
   snap:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (inputs.target == 'all' || inputs.target == 'desktop')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     defaults:
@@ -140,7 +145,7 @@ jobs:
           retention-days: 14
 
   mobile:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (inputs.target == 'all' || inputs.target == 'android' || inputs.target == 'ios')
     strategy:
       fail-fast: false
       matrix:
@@ -149,6 +154,7 @@ jobs:
             platform: android
           - os: macos-26
             platform: ios
+        exclude: ${{ fromJSON(inputs.target == 'android' && '[{"platform":"ios"}]' || inputs.target == 'ios' && '[{"platform":"android"}]' || '[]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     defaults:
@@ -228,7 +234,7 @@ jobs:
           retention-days: 14
 
   publish:
-    if: inputs.publish && github.ref == 'refs/heads/main'
+    if: inputs.publish && inputs.target == 'all' && github.ref == 'refs/heads/main'
     needs: [desktop, snap, mobile]
     runs-on: ubuntu-24.04
     permissions:
