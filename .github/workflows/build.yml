@@ -145,7 +145,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.target == 'android' && '[{"os":"ubuntu-24.04","platform":"android"}]' || inputs.target == 'ios' && '[{"os":"macos-26-intel","platform":"ios"}]' || '[{"os":"ubuntu-24.04","platform":"android"},{"os":"macos-26-intel","platform":"ios"}]') }}
+        include: ${{ fromJSON(inputs.target == 'android' && '[{"os":"ubuntu-24.04","platform":"android"}]' || inputs.target == 'ios' && '[{"os":"macos-26-intel","platform":"ios-simulator","sdk":"iphonesimulator"},{"os":"macos-26-intel","platform":"ios-device","sdk":"iphoneos"}]' || '[{"os":"ubuntu-24.04","platform":"android"},{"os":"macos-26-intel","platform":"ios-simulator","sdk":"iphonesimulator"},{"os":"macos-26-intel","platform":"ios-device","sdk":"iphoneos"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     defaults:
@@ -189,12 +189,13 @@ jobs:
           bash "$GITHUB_WORKSPACE/.github/scripts/build-android.sh"
           mkdir -p "$GITHUB_WORKSPACE/artifacts"
           cp app/build/outputs/apk/release/*.apk "$GITHUB_WORKSPACE/artifacts/"
-      - name: Build iOS simulator and unsigned device app
-        if: matrix.platform == 'ios'
+      - name: Build iOS app
+        if: startsWith(matrix.platform, 'ios-')
         working-directory: source/apps/mobile
         env:
           EXPO_PUBLIC_API_URL: ${{ vars.APP_API_URL }}
           RAKAZO_IOS_BUNDLE_ID: com.superchargeai.ryzobot
+          SDK: ${{ matrix.sdk }}
         run: |
           set -euo pipefail
           test -n "$EXPO_PUBLIC_API_URL"
@@ -205,19 +206,17 @@ jobs:
           test -n "$workspace"
           scheme="$(basename "$workspace" .xcworkspace)"
           mkdir -p "$GITHUB_WORKSPACE/artifacts"
-          for sdk in iphonesimulator iphoneos; do
-            run_private xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
-              -sdk "$sdk" -derivedDataPath "$RUNNER_TEMP/$sdk" CODE_SIGNING_ALLOWED=NO build
-            app="$(find "$RUNNER_TEMP/$sdk/Build/Products/Release-$sdk" -maxdepth 1 -name '*.app' -print -quit)"
-            test -n "$app"
-            if [[ "$sdk" == iphoneos ]]; then
-              mkdir -p "$RUNNER_TEMP/Payload"
-              cp -R "$app" "$RUNNER_TEMP/Payload/"
-              (cd "$RUNNER_TEMP" && zip -qr "$GITHUB_WORKSPACE/artifacts/ios-unsigned.ipa" Payload)
-            else
-              ditto -c -k --sequesterRsrc --keepParent "$app" "$GITHUB_WORKSPACE/artifacts/ios-simulator.zip"
-            fi
-          done
+          run_private xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
+            -sdk "$SDK" -derivedDataPath "$RUNNER_TEMP/$SDK" CODE_SIGNING_ALLOWED=NO build
+          app="$(find "$RUNNER_TEMP/$SDK/Build/Products/Release-$SDK" -maxdepth 1 -name '*.app' -print -quit)"
+          test -n "$app"
+          if [[ "$SDK" == iphoneos ]]; then
+            mkdir -p "$RUNNER_TEMP/Payload"
+            cp -R "$app" "$RUNNER_TEMP/Payload/"
+            (cd "$RUNNER_TEMP" && zip -qr "$GITHUB_WORKSPACE/artifacts/ios-unsigned.ipa" Payload)
+          else
+            ditto -c -k --sequesterRsrc --keepParent "$app" "$GITHUB_WORKSPACE/artifacts/ios-simulator.zip"
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mobile-${{ matrix.platform }}

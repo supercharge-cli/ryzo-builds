@@ -6,7 +6,7 @@ Android, iOS, macOS, Windows, and Linux packages from the configured source.
 Desktop outputs include macOS DMG/ZIP, Windows NSIS, and Linux AppImage, DEB,
 RPM, Pacman, tar.gz, tar.xz, and Snap. Linux builds cover x64 and ARM64
 except Snap, which is x64. Android produces an APK signed with the configured release key. iOS
-produces a simulator ZIP and an unsigned device IPA. Production distribution
+produces a simulator ZIP and an unsigned device IPA in separate parallel jobs. Production distribution
 requires platform signing and notarization credentials. Keep a secure offline backup of the Android keystore and password. Updates must
 use the same signing key.
 

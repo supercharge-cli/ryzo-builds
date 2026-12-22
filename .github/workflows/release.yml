@@ -26,7 +26,10 @@ jobs:
         run: |
           set -euo pipefail
           names="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN/artifacts" --jq '[.artifacts[] | select(.expired == false) | .name]')"
-          if jq -e '["desktop-mac","desktop-windows","desktop-linux-x64","desktop-linux-arm64","linux-snap","mobile-android","mobile-ios"] - . | length == 0' <<<"$names" >/dev/null; then
+          if jq -e '
+            (["desktop-mac","desktop-windows","desktop-linux-x64","desktop-linux-arm64","linux-snap","mobile-android"] - . | length == 0)
+            and (index("mobile-ios") != null or (index("mobile-ios-simulator") != null and index("mobile-ios-device") != null))
+          ' <<<"$names" >/dev/null; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "Targeted build has no complete release set. Skipping publication."
