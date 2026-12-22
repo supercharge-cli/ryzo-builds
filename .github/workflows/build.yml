@@ -188,7 +188,7 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$EXPO_PUBLIC_API_URL"
-          bash "$GITHUB_WORKSPACE/.github/scripts/private-run.sh" bash ./gradlew assembleRelease --no-daemon
+          bash "$GITHUB_WORKSPACE/.github/scripts/build-android.sh"
           mkdir -p "$GITHUB_WORKSPACE/artifacts"
           cp app/build/outputs/apk/release/*.apk "$GITHUB_WORKSPACE/artifacts/"
       - name: Build iOS simulator and unsigned device app
