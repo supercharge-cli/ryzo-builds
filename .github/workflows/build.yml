@@ -30,6 +30,8 @@ on:
 permissions:
   contents: read
 
+# One run builds and, when publish is on, releases under the version's tag.
+
 jobs:
   prepare:
     if: github.ref == 'refs/heads/main'
@@ -305,3 +307,78 @@ jobs:
           path: artifacts/
           if-no-files-found: error
           retention-days: 14
+
+  # Publishes in the same run, so a passing build needs no second dispatch. The release is
+  # tagged with the version that was built, and only goes out when every requested platform
+  # produced its artifacts.
+  release:
+    needs: [prepare, desktop, snap, mobile]
+    if: >-
+      always() &&
+      github.ref == 'refs/heads/main' &&
+      inputs.publish &&
+      needs.prepare.result == 'success' &&
+      (inputs.target != 'all' || (
+        needs.desktop.result == 'success' &&
+        needs.snap.result == 'success' &&
+        needs.mobile.result == 'success')) &&
+      (inputs.target != 'desktop' || (needs.desktop.result == 'success' && needs.snap.result == 'success')) &&
+      (inputs.target != 'android' || needs.mobile.result == 'success') &&
+      (needs.desktop.result != 'failure' && needs.snap.result != 'failure' && needs.mobile.result != 'failure')
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: artifacts
+      - name: Confirm every requested platform produced files
+        if: inputs.ios || inputs.target == 'ios'
+        run: |
+          set -euo pipefail
+          # An iOS run publishes only when both the simulator and device apps were built.
+          test -d artifacts/mobile-ios-simulator && test -d artifacts/mobile-ios-device || {
+            echo "::error::An iOS release needs both the simulator and device apps."
+            exit 1
+          }
+      - name: Prepare release files
+        run: |
+          set -euo pipefail
+          mkdir release
+          for dir in artifacts/*; do
+            platform="$(basename "$dir")"
+            [[ "$platform" != build-metadata ]] || continue
+            while IFS= read -r -d '' file; do
+              name="$(basename "$file")"
+              case "$platform" in
+                desktop-linux-*)
+                  # Updater metadata references the original installer filenames.
+                  if [[ "$name" == latest-linux.yml ]]; then
+                    [[ "$platform" == desktop-linux-x64 ]] || continue
+                  fi
+                  ;;
+                mobile-android) name="Ryzo-Bot-android.apk" ;;
+              esac
+              if [[ -e "release/$name" ]]; then
+                echo "::error::Duplicate release asset name."
+                exit 1
+              fi
+              cp "$file" "release/$name"
+            done < <(find "$dir" -type f -print0)
+          done
+          test -n "$(ls -A release)"
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::error::Release tag $RELEASE_TAG already exists. Choose a new version."
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" release/* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Ryzo Bot $RELEASE_TAG" \
+            --notes "Ryzo Bot desktop and mobile builds. Android is signed. macOS, Windows and any included iOS builds are unsigned."
