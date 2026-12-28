@@ -155,7 +155,9 @@ jobs:
             linux-arm64) run_private pnpm --filter @rakazo/desktop exec electron-builder --linux AppImage deb rpm pacman tar.gz tar.xz --arm64 --publish never ;;
           esac
           mkdir -p "$GITHUB_WORKSPACE/artifacts"
-          find apps/desktop/out -maxdepth 1 -type f \( -name '*.dmg' -o -name '*.zip' -o -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.pacman' -o -name '*.tar.gz' -o -name '*.tar.xz' -o -name '*.yml' -o -name '*.blockmap' \) -exec cp {} "$GITHUB_WORKSPACE/artifacts/" \;
+          # Only the update feed is an artifact; electron-builder also writes builder-debug.yml,
+          # whose name is the same on every platform, so it would collide in the release.
+          find apps/desktop/out -maxdepth 1 -type f \( -name '*.dmg' -o -name '*.zip' -o -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.pacman' -o -name '*.tar.gz' -o -name '*.tar.xz' -o -name 'latest*.yml' -o -name '*.blockmap' \) -exec cp {} "$GITHUB_WORKSPACE/artifacts/" \;
           if [[ "$PLATFORM" == mac ]]; then
             cp "$RUNNER_TEMP/server-bundle/"*.tar.xz "$RUNNER_TEMP/server-bundle/server-bundle.json" "$GITHUB_WORKSPACE/artifacts/"
           fi
@@ -361,7 +363,7 @@ jobs:
                 mobile-android) name="Ryzo-Bot-android.apk" ;;
               esac
               if [[ -e "release/$name" ]]; then
-                echo "::error::Duplicate release asset name."
+                echo "::error::Duplicate release asset name: $name"
                 exit 1
               fi
               cp "$file" "release/$name"
