@@ -76,7 +76,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-26
+          - os: macos-15
             platform: mac
           - os: windows-2022
             platform: windows
@@ -229,7 +229,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.target == 'android' && '[{"os":"ubuntu-24.04","platform":"android"}]' || inputs.target == 'ios' && '[{"os":"macos-26-intel","platform":"ios-simulator","sdk":"iphonesimulator"},{"os":"macos-26-intel","platform":"ios-device","sdk":"iphoneos"}]' || inputs.ios && '[{"os":"ubuntu-24.04","platform":"android"},{"os":"macos-26-intel","platform":"ios-simulator","sdk":"iphonesimulator"},{"os":"macos-26-intel","platform":"ios-device","sdk":"iphoneos"}]' || '[{"os":"ubuntu-24.04","platform":"android"}]') }}
+        include: ${{ fromJSON(inputs.target == 'android' && '[{"os":"ubuntu-24.04","platform":"android"}]' || inputs.target == 'ios' && '[{"os":"macos-15-intel","platform":"ios-simulator","sdk":"iphonesimulator"},{"os":"macos-15-intel","platform":"ios-device","sdk":"iphoneos"}]' || inputs.ios && '[{"os":"ubuntu-24.04","platform":"android"},{"os":"macos-15-intel","platform":"ios-simulator","sdk":"iphonesimulator"},{"os":"macos-15-intel","platform":"ios-device","sdk":"iphoneos"}]' || '[{"os":"ubuntu-24.04","platform":"android"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     defaults:
