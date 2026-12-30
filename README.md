@@ -1,5 +1,6 @@
 # Ryzo Bot builds
 [![Build Ryzo Bot](https://github.com/supercharge-cli/ryzo-builds/actions/workflows/build.yml/badge.svg)](https://github.com/supercharge-cli/ryzo-builds/actions/workflows/build.yml)
+
 Run **Build Ryzo Bot** from the Actions tab on the main branch. The Run workflow
 form lets you choose the app version (for example `1.0.33`), source branch,
 whether to include iOS, whether to publish a release, and the build target.
