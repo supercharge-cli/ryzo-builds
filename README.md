@@ -39,3 +39,13 @@ credentials. Private build output is kept out of public logs, and source maps
 are excluded from desktop packages. Binaries themselves are public when
 published. Reproduce failed private build commands in the source repository
 to inspect detailed logs.
+
+## Store builds
+
+Store builds are optional and off by default.
+
+Microsoft Store: add MS_STORE_IDENTITY_NAME, MS_STORE_PUBLISHER, and
+MS_STORE_PUBLISHER_DISPLAY_NAME from Partner Center as repository secrets or
+variables, then enable build_msstore with the all or desktop target. The build
+reads store/msstore-builder.cjs and uploads the unsigned x64 package as the
+separate windows-appx artifact.

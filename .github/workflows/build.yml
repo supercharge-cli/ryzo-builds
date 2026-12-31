@@ -27,6 +27,11 @@ on:
         options: [all, android, ios, desktop]
         default: all
 
+      build_msstore:
+        description: Build an unsigned x64 AppX package for the Microsoft Store
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
@@ -79,6 +84,30 @@ jobs:
           path: build-metadata.json
           if-no-files-found: error
           retention-days: 14
+
+      - name: Check Microsoft Store build options
+        if: inputs.build_msstore
+        env:
+          TARGET: ${{ inputs.target }}
+          MS_STORE_IDENTITY_NAME: ${{ secrets.MS_STORE_IDENTITY_NAME || vars.MS_STORE_IDENTITY_NAME }}
+          MS_STORE_PUBLISHER: ${{ secrets.MS_STORE_PUBLISHER || vars.MS_STORE_PUBLISHER }}
+          MS_STORE_PUBLISHER_DISPLAY_NAME: ${{ secrets.MS_STORE_PUBLISHER_DISPLAY_NAME || vars.MS_STORE_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          set -euo pipefail
+          if [[ "$TARGET" != all && "$TARGET" != desktop ]]; then
+            echo "::error::build_msstore requires the all or desktop target."
+            exit 1
+          fi
+          for name in MS_STORE_IDENTITY_NAME MS_STORE_PUBLISHER MS_STORE_PUBLISHER_DISPLAY_NAME; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Set $name from Partner Center before enabling build_msstore."
+              exit 1
+            fi
+          done
+          if [[ ! "$MS_STORE_PUBLISHER" =~ ^CN=.+ ]]; then
+            echo "::error::MS_STORE_PUBLISHER must be the Publisher value from Partner Center (CN=...)."
+            exit 1
+          fi
 
   desktop:
     needs: prepare
@@ -188,6 +217,28 @@ jobs:
         with:
           name: desktop-${{ matrix.platform }}
           path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Package Microsoft Store AppX
+        if: matrix.platform == 'windows' && inputs.build_msstore
+        working-directory: source
+        env:
+          MS_STORE_IDENTITY_NAME: ${{ secrets.MS_STORE_IDENTITY_NAME || vars.MS_STORE_IDENTITY_NAME }}
+          MS_STORE_PUBLISHER: ${{ secrets.MS_STORE_PUBLISHER || vars.MS_STORE_PUBLISHER }}
+          MS_STORE_PUBLISHER_DISPLAY_NAME: ${{ secrets.MS_STORE_PUBLISHER_DISPLAY_NAME || vars.MS_STORE_PUBLISHER_DISPLAY_NAME }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          set -euo pipefail
+          unset CSC_LINK CSC_KEY_PASSWORD CSC_NAME WIN_CSC_LINK WIN_CSC_KEY_PASSWORD WIN_CSC_NAME
+          mkdir -p apps/desktop/assets/appx
+          cp "$GITHUB_WORKSPACE"/store/appx/*.png apps/desktop/assets/appx/
+          bash "$GITHUB_WORKSPACE/.github/scripts/private-run.sh" pnpm --filter @rakazo/desktop exec electron-builder --win appx --x64 --publish never --config "$GITHUB_WORKSPACE/store/msstore-builder.cjs"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.platform == 'windows' && inputs.build_msstore
+        with:
+          name: windows-appx
+          path: source/apps/desktop/out/appx/*.appx
           if-no-files-found: error
           retention-days: 14
 
@@ -359,6 +410,8 @@ jobs:
           for dir in artifacts/*; do
             platform="$(basename "$dir")"
             [[ "$platform" != build-metadata ]] || continue
+            # Keep the unsigned Microsoft Store submission package out of the public release.
+            [[ "$platform" != windows-appx ]] || continue
             while IFS= read -r -d '' file; do
               name="$(basename "$file")"
               case "$platform" in
