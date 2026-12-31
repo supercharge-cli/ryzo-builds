@@ -32,6 +32,16 @@ on:
         type: boolean
         default: false
 
+      publish_snap:
+        description: Upload and release the snap to the Snap Store
+        type: boolean
+        default: false
+      snap_channel:
+        description: Snap Store release channel
+        type: choice
+        options: [candidate, stable, beta, edge]
+        default: candidate
+
 permissions:
   contents: read
 
@@ -267,6 +277,7 @@ jobs:
         env:
           DATABASE_URL: postgres://example:example@127.0.0.1:5432/example
           RAKAZO_ALLOW_DEV_SECRETS: "1"
+          PUBLISH_SNAP: ${{ inputs.publish_snap }}
         run: |
           set -euo pipefail
           run_private() { bash "$GITHUB_WORKSPACE/.github/scripts/private-run.sh" "$@"; }
@@ -274,13 +285,48 @@ jobs:
           run_private pnpm --filter @rakazo/web build
           run_private pnpm --filter @rakazo/desktop build
           find apps/web/dist apps/desktop/dist -type f -name '*.map' -delete
-          run_private pnpm --filter @rakazo/desktop exec electron-builder --linux snap --x64 --publish never
+          if [[ "$PUBLISH_SNAP" == true ]]; then
+            (cd apps/desktop && run_private node "$GITHUB_WORKSPACE/store/pack-snap.mjs")
+          else
+            run_private pnpm --filter @rakazo/desktop exec electron-builder --linux snap --x64 --publish never
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: linux-snap
           path: source/apps/desktop/out/*.snap
           if-no-files-found: error
           retention-days: 14
+      - name: Check Snap Store credentials
+        id: snap-store
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_snap
+        env:
+          SNAP_CREDENTIALS_PRESENT: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS != '' && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          echo "present=$SNAP_CREDENTIALS_PRESENT" >> "$GITHUB_OUTPUT"
+          if [[ "$SNAP_CREDENTIALS_PRESENT" != true ]]; then
+            echo "::warning::SNAPCRAFT_STORE_CREDENTIALS is not set. Skipping the Snap Store upload."
+          fi
+      - name: Upload snap to Snap Store
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_snap && steps.snap-store.outputs.present == 'true'
+        working-directory: source/apps/desktop/out
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+          SNAP_CHANNEL: ${{ inputs.snap_channel || 'candidate' }}
+        run: |
+          set -euo pipefail
+          test -n "$SNAPCRAFT_STORE_CREDENTIALS"
+          case "$SNAP_CHANNEL" in
+            stable|candidate|beta|edge) ;;
+            *) echo "::error::Invalid Snap Store channel."; exit 1 ;;
+          esac
+          shopt -s nullglob
+          snaps=(*.snap)
+          if [[ ${#snaps[@]} -ne 1 ]]; then
+            echo "::error::Expected one snap package to upload."
+            exit 1
+          fi
+          snapcraft upload --release="$SNAP_CHANNEL" "${snaps[@]}"
 
   mobile:
     needs: prepare

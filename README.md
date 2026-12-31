@@ -44,8 +44,22 @@ to inspect detailed logs.
 
 Store builds are optional and off by default.
 
-Microsoft Store: add MS_STORE_IDENTITY_NAME, MS_STORE_PUBLISHER, and
-MS_STORE_PUBLISHER_DISPLAY_NAME from Partner Center as repository secrets or
-variables, then enable build_msstore with the all or desktop target. The build
-reads store/msstore-builder.cjs and uploads the unsigned x64 package as the
-separate windows-appx artifact.
+- **Microsoft Store:** add `MS_STORE_IDENTITY_NAME`, `MS_STORE_PUBLISHER`, and
+  `MS_STORE_PUBLISHER_DISPLAY_NAME` from Partner Center as repository secrets or
+  variables. Enable `build_msstore` with the `all` or `desktop` target. The
+  unsigned x64 package is uploaded as the separate `windows-appx` workflow
+  artifact and is not attached to the GitHub release. Microsoft Store signs it.
+- **Snap Store:** add the contents of a file created by `snapcraft export-login`
+  as the `SNAPCRAFT_STORE_CREDENTIALS` repository secret. Enable `publish_snap`
+  and choose `snap_channel` (`candidate` by default, or `stable`, `beta`, or
+  `edge`). Without either the input or the secret, nothing is uploaded.
+
+To build store packages without publishing a GitHub release, turn off `publish`.
+Enter the actual app version in every run. Both store builds disable the app's
+built-in updater because the stores handle updates.
+
+The store packaging files are in this repository under store/. The optional
+Microsoft Store build copies the AppX logos into the temporary source checkout
+and builds with store/msstore-builder.cjs. When publish_snap is enabled,
+store/pack-snap.mjs builds the Snap with store/snap-builder.cjs and adds the
+store listing metadata. Default builds do not apply these overrides.
