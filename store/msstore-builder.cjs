@@ -38,7 +38,11 @@ module.exports = (request) => {
   }
   delete config.cscLink;
   delete config.cscKeyPassword;
-  process.env.CSC_IDENTITY_AUTO_DISCOVERY = "false";
+  // Do not set CSC_IDENTITY_AUTO_DISCOVERY=false here: the desktop beforePack hook
+  // treats that as a test build and turns the Node inspect fuse back on, which
+  // verify-fuses.cjs then rejects on Windows. Signing stays off because the
+  // certificate env vars and cscLink are cleared above.
+  delete process.env.CSC_IDENTITY_AUTO_DISCOVERY;
 
   config.directories = { ...config.directories, output: "out/appx" };
   config.forceCodeSigning = false;

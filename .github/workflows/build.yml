@@ -191,7 +191,6 @@ jobs:
         working-directory: source
         env:
           PLATFORM: ${{ matrix.platform }}
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
           set -euo pipefail
           run_private() { bash "$GITHUB_WORKSPACE/.github/scripts/private-run.sh" "$@"; }
@@ -237,7 +236,6 @@ jobs:
           MS_STORE_IDENTITY_NAME: ${{ secrets.MS_STORE_IDENTITY_NAME || vars.MS_STORE_IDENTITY_NAME }}
           MS_STORE_PUBLISHER: ${{ secrets.MS_STORE_PUBLISHER || vars.MS_STORE_PUBLISHER }}
           MS_STORE_PUBLISHER_DISPLAY_NAME: ${{ secrets.MS_STORE_PUBLISHER_DISPLAY_NAME || vars.MS_STORE_PUBLISHER_DISPLAY_NAME }}
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
           set -euo pipefail
           unset CSC_LINK CSC_KEY_PASSWORD CSC_NAME WIN_CSC_LINK WIN_CSC_KEY_PASSWORD WIN_CSC_NAME
