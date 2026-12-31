@@ -49,6 +49,8 @@ Store builds are optional and off by default.
   variables. Enable `build_msstore` with the `all` or `desktop` target. The
   unsigned x64 package is uploaded as the separate `windows-appx` workflow
   artifact and is not attached to the GitHub release. Microsoft Store signs it.
+  The Store needs version 1.0.0 or higher, so a 0.x.y build is packaged as
+  1.x.y. Set the `MS_STORE_VERSION` env var to override it.
 - **Snap Store:** add the contents of a file created by `snapcraft export-login`
   as the `SNAPCRAFT_STORE_CREDENTIALS` repository secret. Enable `publish_snap`
   and choose `snap_channel` (`candidate` by default, or `stable`, `beta`, or

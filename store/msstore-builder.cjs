@@ -29,6 +29,17 @@ module.exports = (request) => {
     );
   }
 
+  // The Store rejects packages below 1.0.0, so 0.x.y ships as 1.x.y there.
+  // MS_STORE_VERSION overrides this when set.
+  const [major, minor, patch] = String(pkg.version).split("-")[0].split(".");
+  const storeVersion =
+    (process.env.MS_STORE_VERSION || "").trim() ||
+    (major === "0" ? `1.${minor}.${patch}` : `${major}.${minor}.${patch}`);
+  if (!/^[1-9]\d*\.\d+\.\d+$/.test(storeVersion)) {
+    throw new Error(`Microsoft Store version must be 1.0.0 or higher, got ${storeVersion}.`);
+  }
+  config.extraMetadata = { ...config.extraMetadata, version: storeVersion };
+
   // The Microsoft Store signs and updates this package.
   delete config.win.azureSignOptions;
   delete config.win.signtoolOptions;
